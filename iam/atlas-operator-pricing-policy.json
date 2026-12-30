@@ -1,0 +1,18 @@
+{
+  "_comment": "Phase 4 — attach to the atlas-operator USER (the base credential ATLAS runs as), NOT to the per-account read-only role. The Price List Query API is account-level and read from the caller; it is never reached through AssumeRole (spec Section 4). See README.",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AtlasPricingReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "pricing:GetProducts",
+        "pricing:DescribeServices",
+        "pricing:GetAttributeValues",
+        "savingsplans:DescribeSavingsPlansOfferingRates",
+        "ec2:DescribeSpotPriceHistory"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

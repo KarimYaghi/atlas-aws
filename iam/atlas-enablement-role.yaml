@@ -1,0 +1,147 @@
+# ATLAS Phase 5 — AtlasEnablementRole (the WRITE role), StackSet-deployable.
+#
+# Deploy this separately and deliberately per account (safety rule S1): an
+# account is read-only until this stack exists AND the role ARN is set on the
+# ATLAS registry row. The ExternalId here must be ATLAS_ENABLEMENT_EXTERNAL_ID,
+# distinct from the read role's — a leaked read ExternalId must not unlock the
+# write role.
+#
+#   aws cloudformation deploy \
+#     --template-file iam/atlas-enablement-role.yaml \
+#     --stack-name atlas-enablement-role \
+#     --capabilities CAPABILITY_NAMED_IAM \
+#     --parameter-overrides OpsAccountId=<ops acct> ExternalId=<enablement external id>
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ATLAS guarded service enablement role. Structurally enable-only: the policy
+  contains no Delete/Disable/Stop/Remove/Update action for any service, and an
+  explicit NeverDestroy deny survives future edits to the allow list.
+
+Parameters:
+  OpsAccountId:
+    Type: String
+    AllowedPattern: "^[0-9]{12}$"
+    Description: AWS account id that runs ATLAS (the assuming principal).
+  ExternalId:
+    Type: String
+    MinLength: 16
+    NoEcho: true
+    Description: >-
+      ATLAS_ENABLEMENT_EXTERNAL_ID. Must differ from the read role's ExternalId.
+  RoleName:
+    Type: String
+    Default: AtlasEnablementRole
+
+Resources:
+  EnablementRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${OpsAccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: atlas-enablement-policy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EnableOnly
+                Effect: Allow
+                Action:
+                  - guardduty:CreateDetector
+                  - config:PutConfigurationRecorder
+                  - config:PutDeliveryChannel
+                  - config:StartConfigurationRecorder
+                  - cloudtrail:CreateTrail
+                  - cloudtrail:StartLogging
+                  - cloudtrail:PutEventSelectors
+                  - securityhub:EnableSecurityHub
+                  - securityhub:BatchEnableStandards
+                  - inspector2:Enable
+                  - access-analyzer:CreateAnalyzer
+                  - iam:CreateServiceLinkedRole
+                Resource: "*"
+              - Sid: ServiceLinkedRolesOnlyForTheseServices
+                Effect: Deny
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  ForAnyValue:StringNotEquals:
+                    iam:AWSServiceName:
+                      - config.amazonaws.com
+                      - guardduty.amazonaws.com
+                      - securityhub.amazonaws.com
+                      - inspector2.amazonaws.com
+                      - access-analyzer.amazonaws.com
+              # Two deliberate deviations from the spec draft:
+              # 1. destructive iam role actions listed explicitly — `iam:*Role*`
+              #    would also deny iam:CreateServiceLinkedRole (deny beats allow)
+              # 2. per-service verbs instead of `*:Delete*` — IAM rejects
+              #    cross-service action wildcards at deploy time; the
+              #    DenyEverythingElse statement below carries the structural
+              #    guarantee those wildcards were reaching for
+              - Sid: NeverDestroy
+                Effect: Deny
+                Action:
+                  - "guardduty:Delete*"
+                  - "guardduty:Disable*"
+                  - "guardduty:Stop*"
+                  - "guardduty:Update*"
+                  - "config:Delete*"
+                  - "config:Stop*"
+                  - "cloudtrail:Delete*"
+                  - "cloudtrail:Stop*"
+                  - "cloudtrail:Update*"
+                  - "securityhub:Delete*"
+                  - "securityhub:Disable*"
+                  - "securityhub:Update*"
+                  - "inspector2:Delete*"
+                  - "inspector2:Disable*"
+                  - "inspector2:Update*"
+                  - "access-analyzer:Delete*"
+                  - "access-analyzer:Update*"
+                  - "iam:Delete*"
+                  - "iam:*Policy*"
+                  - iam:CreateRole
+                  - iam:UpdateRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:PassRole
+                  - iam:CreateUser
+                  - iam:CreateAccessKey
+                  - sts:AssumeRole
+                  - "ec2:*"
+                  - "rds:*"
+                  - "s3:Delete*"
+                  - "kms:*"
+                Resource: "*"
+              # even a careless future edit to EnableOnly grants nothing until
+              # this NotAction list is deliberately edited in step with it
+              - Sid: DenyEverythingElse
+                Effect: Deny
+                NotAction:
+                  - guardduty:CreateDetector
+                  - config:PutConfigurationRecorder
+                  - config:PutDeliveryChannel
+                  - config:StartConfigurationRecorder
+                  - cloudtrail:CreateTrail
+                  - cloudtrail:StartLogging
+                  - cloudtrail:PutEventSelectors
+                  - securityhub:EnableSecurityHub
+                  - securityhub:BatchEnableStandards
+                  - inspector2:Enable
+                  - access-analyzer:CreateAnalyzer
+                  - iam:CreateServiceLinkedRole
+                Resource: "*"
+
+Outputs:
+  RoleArn:
+    Description: Set this as enablement_role_arn on the ATLAS account registry row.
+    Value: !GetAtt EnablementRole.Arn

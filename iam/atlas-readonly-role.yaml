@@ -1,0 +1,179 @@
+# ATLAS — AtlasReadOnlyRole (the READ role), StackSet-deployable.
+#
+# This is the CFN form of iam/atlas-readonly-role.json + atlas-readonly-trust.json,
+# introduced in Phase 5 because hand-editing IAM across N client accounts does
+# not scale past about two. Includes the Phase 3 Reachability Analyzer actions,
+# the Phase 5 detection permissions, and iam:SimulatePrincipalPolicy for the
+# enablement permission pre-check.
+#
+#   aws cloudformation deploy \
+#     --template-file iam/atlas-readonly-role.yaml \
+#     --stack-name atlas-readonly-role \
+#     --capabilities CAPABILITY_NAMED_IAM \
+#     --parameter-overrides OpsAccountId=<ops acct> ExternalId=<read external id>
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ATLAS read-only collection role: inventory collectors, reachability
+  analyzer escalation, Phase 5 service-status detection. Hard-denies data
+  reads (S3 objects, secrets, parameters, KMS decrypt).
+
+Parameters:
+  OpsAccountId:
+    Type: String
+    AllowedPattern: "^[0-9]{12}$"
+    Description: AWS account id that runs ATLAS (the assuming principal).
+  ExternalId:
+    Type: String
+    MinLength: 16
+    NoEcho: true
+    Description: ATLAS_EXTERNAL_ID (the READ ExternalId).
+  RoleName:
+    Type: String
+    Default: AtlasReadOnlyRole
+
+Resources:
+  ReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${OpsAccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/job-function/ViewOnlyAccess
+      Policies:
+        - PolicyName: atlasreadonlypolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AtlasExtraRead
+                Effect: Allow
+                Action:
+                  - "ec2:Describe*"
+                  - "elasticloadbalancing:Describe*"
+                  - "autoscaling:Describe*"
+                  - "rds:Describe*"
+                  - rds:ListTagsForResource
+                  - "lambda:List*"
+                  - lambda:GetFunctionConfiguration
+                  - s3:GetBucketLocation
+                  - s3:GetBucketTagging
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:GetBucketPolicy
+                  - s3:ListAllMyBuckets
+                  - iam:ListRoles
+                  - iam:ListInstanceProfiles
+                  - iam:ListAttachedRolePolicies
+                  - iam:GetRole
+                  - iam:SimulatePrincipalPolicy
+                  - ce:GetCostAndUsage
+                  - ce:GetSavingsPlansUtilization
+                  - "health:Describe*"
+                  - tag:GetResources
+                  - ec2:CreateNetworkInsightsPath
+                  - ec2:StartNetworkInsightsAnalysis
+                  - "ec2:DescribeNetworkInsights*"
+                  - ec2:DeleteNetworkInsightsPath
+                  - ec2:DeleteNetworkInsightsAnalysis
+                  - tiros:CreateQuery
+                  - "tiros:Get*"
+                  - guardduty:ListDetectors
+                  - guardduty:GetDetector
+                  - config:DescribeConfigurationRecorders
+                  - config:DescribeConfigurationRecorderStatus
+                  - config:DescribeDeliveryChannels
+                  - cloudtrail:DescribeTrails
+                  - cloudtrail:GetTrailStatus
+                  - cloudtrail:GetEventSelectors
+                  # Phase 6 timeline: 90-day Event history lookups (read-only)
+                  - cloudtrail:LookupEvents
+                  - securityhub:DescribeHub
+                  - securityhub:GetEnabledStandards
+                  - inspector2:BatchGetAccountStatus
+                  - access-analyzer:ListAnalyzers
+                  # --- full-collection expansion: read-only for every collector ---
+                  - "eks:List*"
+                  - "eks:Describe*"
+                  - "ecs:List*"
+                  - "ecs:Describe*"
+                  - ecr:DescribeRepositories
+                  - "elasticbeanstalk:Describe*"
+                  - "apprunner:List*"
+                  - apprunner:DescribeService
+                  - dynamodb:ListTables
+                  - dynamodb:DescribeTable
+                  - "elasticache:Describe*"
+                  - redshift:DescribeClusters
+                  - redshift:DescribeClusterSubnetGroups
+                  - es:ListDomainNames
+                  - es:DescribeDomains
+                  - "elasticfilesystem:Describe*"
+                  - sqs:ListQueues
+                  - sqs:GetQueueAttributes
+                  - sns:ListTopics
+                  - sns:GetTopicAttributes
+                  - sns:ListSubscriptionsByTopic
+                  - kinesis:ListStreams
+                  - kinesis:DescribeStreamSummary
+                  - kafka:ListClusters
+                  - kafka:ListClustersV2
+                  - cloudfront:ListDistributions
+                  - route53:ListHostedZones
+                  - apigateway:GET
+                  - wafv2:ListWebACLs
+                  - "globalaccelerator:List*"
+                  - "organizations:List*"
+                  - "organizations:Describe*"
+                  - iam:ListUsers
+                  - iam:ListGroups
+                  - iam:GetGroup
+                  - iam:ListGroupsForUser
+                  - iam:ListAttachedUserPolicies
+                  - iam:ListAttachedGroupPolicies
+                  - iam:ListUserPolicies
+                  - iam:ListGroupPolicies
+                  - iam:ListRolePolicies
+                  - iam:GetUserPolicy
+                  - iam:GetGroupPolicy
+                  - iam:GetRolePolicy
+                  - iam:ListPolicies
+                  - iam:GetPolicy
+                  - iam:GetPolicyVersion
+                  - kms:ListKeys
+                  - kms:DescribeKey
+                  - kms:ListAliases
+                  - secretsmanager:ListSecrets
+                  - cloudwatch:DescribeAlarms
+                  - logs:DescribeLogGroups
+                  - config:DescribeConfigRules
+                  - bedrock:ListCustomModels
+                  - bedrock:ListProvisionedModelThroughputs
+                  - bedrock:ListAgents
+                Resource: "*"
+              - Sid: AtlasHardDeny
+                Effect: Deny
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - "ssm:GetParameter*"
+                  - "s3:GetObject*"
+                  - kms:Decrypt
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - "rds-data:*"
+                  - lambda:GetFunction
+                Resource: "*"
+
+Outputs:
+  RoleArn:
+    Description: Set this as role_arn on the ATLAS account registry row.
+    Value: !GetAtt ReadOnlyRole.Arn

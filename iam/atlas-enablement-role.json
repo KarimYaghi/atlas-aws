@@ -1,0 +1,78 @@
+{
+  "_comment": "Phase 5 (spec 5.2) — the WRITE role. Deployed separately and independently per account; ATLAS stays read-only for an account until this role exists and its ARN is set on the registry row (S1). Trust requires ATLAS_ENABLEMENT_EXTERNAL_ID, distinct from the read ExternalId. The allow list can only turn services ON (S2). TWO DEVIATIONS from the spec draft, both found the hard way: (1) its `iam:*Role*` deny would also match iam:CreateServiceLinkedRole (explicit deny beats allow), breaking Config/GuardDuty enablement — replaced with explicit destructive role actions; (2) its `*:Delete*`-style patterns are INVALID IAM syntax (action vendors must not contain wildcards — rejected at deploy), so NeverDestroy lists destructive verbs per service, and DenyEverythingElse (Deny NotAction = the allow list) provides the structural guarantee the cross-service wildcards were reaching for: even a careless future edit to the allow list grants nothing until this statement is edited in step. Prefer deploying via iam/atlas-enablement-role.yaml.",
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EnableOnly",
+      "Effect": "Allow",
+      "Action": [
+        "guardduty:CreateDetector",
+        "config:PutConfigurationRecorder",
+        "config:PutDeliveryChannel",
+        "config:StartConfigurationRecorder",
+        "cloudtrail:CreateTrail",
+        "cloudtrail:StartLogging",
+        "cloudtrail:PutEventSelectors",
+        "securityhub:EnableSecurityHub",
+        "securityhub:BatchEnableStandards",
+        "inspector2:Enable",
+        "access-analyzer:CreateAnalyzer",
+        "iam:CreateServiceLinkedRole"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ServiceLinkedRolesOnlyForTheseServices",
+      "Effect": "Deny",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": {
+        "ForAnyValue:StringNotEquals": {
+          "iam:AWSServiceName": [
+            "config.amazonaws.com",
+            "guardduty.amazonaws.com",
+            "securityhub.amazonaws.com",
+            "inspector2.amazonaws.com",
+            "access-analyzer.amazonaws.com"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "NeverDestroy",
+      "Effect": "Deny",
+      "Action": [
+        "guardduty:Delete*", "guardduty:Disable*", "guardduty:Stop*", "guardduty:Update*",
+        "config:Delete*", "config:Stop*",
+        "cloudtrail:Delete*", "cloudtrail:Stop*", "cloudtrail:Update*",
+        "securityhub:Delete*", "securityhub:Disable*", "securityhub:Update*",
+        "inspector2:Delete*", "inspector2:Disable*", "inspector2:Update*",
+        "access-analyzer:Delete*", "access-analyzer:Update*",
+        "iam:Delete*", "iam:*Policy*",
+        "iam:CreateRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy",
+        "iam:PassRole", "iam:CreateUser", "iam:CreateAccessKey",
+        "sts:AssumeRole", "ec2:*", "rds:*", "s3:Delete*", "kms:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyEverythingElse",
+      "Effect": "Deny",
+      "NotAction": [
+        "guardduty:CreateDetector",
+        "config:PutConfigurationRecorder",
+        "config:PutDeliveryChannel",
+        "config:StartConfigurationRecorder",
+        "cloudtrail:CreateTrail",
+        "cloudtrail:StartLogging",
+        "cloudtrail:PutEventSelectors",
+        "securityhub:EnableSecurityHub",
+        "securityhub:BatchEnableStandards",
+        "inspector2:Enable",
+        "access-analyzer:CreateAnalyzer",
+        "iam:CreateServiceLinkedRole"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

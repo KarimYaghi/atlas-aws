@@ -1,0 +1,105 @@
+# ATLAS — the whole startup is `docker compose up` (PHASE7_SPEC Section 5).
+# Postgres comes up and goes healthy, migrations run and exit, the API starts,
+# nginx serves. Open http://localhost:8080.
+#
+# Everything binds to 127.0.0.1, never 0.0.0.0: ATLAS holds assume-role access
+# to every registered account, and on client-site wifi 0.0.0.0 publishes that
+# to the room. Do not loosen the binds without reading PHASE7_SPEC Section 10.
+
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: docker/api.Dockerfile
+  image: atlas-api
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run init-config.py}
+      POSTGRES_DB: atlas
+    # published for `make psql` and for running the CLI/tests natively on the
+    # host — loopback only; the stack itself uses the internal network
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - atlas-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Runs `alembic upgrade head` on every `up`: idempotent, exits, and nobody
+  # types it again (spec Section 5).
+  migrate:
+    <<: *api-image
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    env_file: .env
+    environment:
+      ATLAS_DATABASE_URL: postgresql+asyncpg://atlas:${POSTGRES_PASSWORD:?run init-config.py}@postgres:5432/atlas
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true # image healthcheck probes uvicorn; this role has none
+
+  api:
+    <<: *api-image
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ATLAS_DATABASE_URL: postgresql+asyncpg://atlas:${POSTGRES_PASSWORD:?run init-config.py}@postgres:5432/atlas
+      # pass through only if set on the host; registered accounts normally
+      # carry their own profile field
+      AWS_PROFILE:
+    volumes:
+      # credentials come from the host; no secret is ever copied into an image
+      - ${HOME}/.aws:/home/atlas/.aws:ro
+    ports:
+      - "127.0.0.1:8000:8000" # loopback only — the Vite dev proxy targets this
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    image: atlas-web
+    restart: unless-stopped
+    environment:
+      # fail fast at `up` instead of a silent 401 later
+      ATLAS_API_TOKEN: ${ATLAS_API_TOKEN:?set ATLAS_API_TOKEN in .env}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Optional, off by default: `docker compose --profile scheduler up -d`.
+  # Honest limitation (spec Section 8): a laptop that is closed at night does
+  # not run nightly jobs — this keeps the graph warm while the lid is open and
+  # is useless as an alerting mechanism.
+  scheduler:
+    <<: *api-image
+    profiles: ["scheduler"]
+    command: ["atlas", "schedule"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ATLAS_DATABASE_URL: postgresql+asyncpg://atlas:${POSTGRES_PASSWORD:?run init-config.py}@postgres:5432/atlas
+      AWS_PROFILE:
+    volumes:
+      - ${HOME}/.aws:/home/atlas/.aws:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+
+volumes:
+  atlas-pgdata:

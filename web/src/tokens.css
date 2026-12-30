@@ -1,0 +1,163 @@
+@import 'tailwindcss';
+
+/* ATLAS design tokens — Design V2 palette "Neutral Carbon" (spec Section 4,
+   operator-chosen 2026-07-16). Neutral chrome, colourful data: the chrome is a
+   true-neutral zinc ramp so the AWS icon colours carry the semantic weight, and
+   the accent shrinks to focus / selection / the single primary action. The
+   default Tailwind palette is wiped so these are the only colours that exist.
+   Contrast (verified, not by eye): hi/bg 16.4:1, lo/bg 6.7:1, accent/bg 8.9:1 —
+   all clear 4.5:1 body / 3:1 secondary. */
+@theme {
+  --color-*: initial;
+
+  --color-ink-0: #0f0f11; /* page background — never pure black (AWS icons have dark strokes) */
+  --color-ink-1: #18181b; /* cards, panels, table rows */
+  --color-ink-2: #242427; /* hover, active nav, inputs */
+  --color-line: #343438; /* hairlines, borders, graticule */
+  --color-hi: #ededf0; /* primary text */
+  --color-lo: #98989f; /* secondary text, labels */
+  --color-accent: #22c3c9; /* THE accent — teal, deliberately far from AWS compute orange */
+  --color-ok: #3fce8f; /* healthy/running */
+  --color-warn: #eab308; /* warnings — its own gold, no longer shares the accent */
+  --color-danger: #f05252; /* errors, exposure */
+
+  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+
+  /* type scale: 24/18/15/13/12 + 11px eyebrow (brief 1.2) */
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 15px;
+  --text-base--line-height: 22px;
+  --text-lg: 18px;
+  --text-lg--line-height: 26px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+}
+
+/* AWS icon sizes (Design V2 spec 3.3) — the only legal icon dimensions.
+   `static` because they are consumed from inline style in <AwsIcon>, which
+   Tailwind's scanner cannot see — a plain @theme block would tree-shake them. */
+@theme static {
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 32px;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-ink-0);
+    color: var(--color-hi);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+  }
+
+  /* visible accent focus everywhere (brief 4.3) */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: var(--color-ink-2);
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+@utility eyebrow {
+  /* 11px tracked all-caps kicker (brief 1.2) */
+  font-size: var(--text-2xs);
+  line-height: var(--text-2xs--line-height);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-lo);
+}
+
+@utility graticule {
+  /* the signature chart-paper grid (brief 1.3): 1px --line at 8%, 48px cells */
+  background-image: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--color-line) 8%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--color-line) 8%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+}
+
+/* single 250ms row stagger at table load (brief 1.4) */
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@utility row-stagger {
+  animation: row-in 250ms ease-out backwards;
+  animation-delay: calc(var(--stagger-i, 0) * 16ms);
+}
+
+/* drawer slide-in, 150ms ease-out (brief 1.4) */
+@keyframes drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@utility drawer-in {
+  animation: drawer-in 150ms ease-out;
+}
+
+/* Topology service icons — a little 3D (Design V2, operator request). Every
+   icon carries a static drop-shadow and a slight backward tilt so it reads as
+   raised; hovering or selecting its node lifts and tilts it further. Hover-
+   driven, so it stays "motion = meaning" rather than decorative (spec 5). */
+.node-icon-3d {
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 220ms ease;
+  transform: perspective(460px) rotateX(6deg);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
+  will-change: transform;
+}
+
+.react-flow__node:hover .node-icon-3d,
+.react-flow__node.selected .node-icon-3d {
+  transform: perspective(460px) translateY(-3px) rotateX(18deg) rotateY(-16deg) scale(1.12);
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.6));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* keep the static depth (shadow) but drop the tilt/lift entirely */
+  .node-icon-3d,
+  .react-flow__node:hover .node-icon-3d,
+  .react-flow__node.selected .node-icon-3d {
+    transform: none;
+  }
+}

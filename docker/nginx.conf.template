@@ -1,0 +1,23 @@
+# ATLAS web — one origin (PHASE7_SPEC Section 3). Rendered at container start
+# by the nginx image entrypoint, with envsubst restricted to the token
+# variable via NGINX_ENVSUBST_FILTER so nginx's own $host/$uri survive.
+server {
+  listen 8080;
+  root /usr/share/nginx/html;
+
+  # Local-only: the browser never holds the API token, nginx adds it.
+  # This is safe ONLY because compose binds to 127.0.0.1 and there is one user.
+  # Anything reaching this nginx is authenticated. If ATLAS is ever fronted by
+  # a public listener, this line is a vulnerability, not a convenience.
+  location /api/ {
+    proxy_pass http://api:8000;
+    proxy_set_header Authorization "Bearer ${ATLAS_API_TOKEN}";
+    proxy_set_header Host $host;
+    proxy_http_version 1.1;
+    proxy_read_timeout 300s;      # collections and reachability analysis are slow
+    proxy_buffering off;          # Phase 4 chat is SSE — buffering breaks streaming
+  }
+
+  location /healthz { proxy_pass http://api:8000/healthz; }
+  location / { try_files $uri $uri/ /index.html; }   # SPA routes
+}

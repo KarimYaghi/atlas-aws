@@ -1,0 +1,25 @@
+# Both images build from the repo root context (PHASE7_SPEC Section 2).
+# Without this, every rebuild ships the whole repo into the build context.
+.git
+.github
+.claude
+.venv
+node_modules
+web/node_modules
+web/dist
+dist
+*.md
+.env*
+docs/
+tests/
+iam/
+.mypy_cache
+.pytest_cache
+.ruff_cache
+__pycache__
+**/__pycache__
+*.py[cod]
+.DS_Store
+atlas.command
+Makefile
+docker-compose.yml
