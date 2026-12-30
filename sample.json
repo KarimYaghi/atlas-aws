@@ -1,0 +1,20 @@
+{
+  "target": "orders-db",
+  "services": {
+    "storefront": [
+      "checkout",
+      "catalog"
+    ],
+    "checkout": [
+      "orders-api"
+    ],
+    "orders-api": [
+      "orders-db"
+    ],
+    "analytics": [
+      "orders-db"
+    ],
+    "orders-db": [],
+    "catalog": []
+  }
+}
